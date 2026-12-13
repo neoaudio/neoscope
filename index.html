@@ -175,7 +175,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:none;border-ra
 <body>
 <div id="rail">
   <div class="rrow" id="top">
-    <div id="brand"><b>neoaudioscope</b><span>v1.1.0</span></div>
+    <div id="brand"><b>neoaudioscope</b><span>v1.1.1</span></div>
     <div class="sep"></div>
     <div class="grp">
       <button class="btn pri" id="open">Open</button>
@@ -247,7 +247,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:none;border-ra
   <h2>How to use neoaudioscope</h2>
   <p>neoaudioscope is a measurement tool. It shows what is in the signal, not an art piece.</p>
   <h3>Load a signal</h3>
-  <p>Push <b>Open</b> and select an audio or a video file, or drag the file onto the window. For a video file, neoaudioscope uses the audio track only. Push <b>Live Input</b> to analyse the microphone or the line input. The output stays muted for live input, to prevent feedback.</p>
+  <p>Push <b>Open</b> and select an audio or a video file, or drag the file onto the window. For a video file, neoaudioscope uses the audio track only. Push <b>Live Input</b> to analyse the microphone or the line input. The output stays muted for live input, to prevent feedback. On a phone with Bluetooth headphones, Live Input moves the headphones into call mode, which has lower quality. They return to normal quality when you stop Live Input.</p>
   <h3>Arrange the panels</h3>
   <p>Each panel has a menu at the top left. Use it to change the display. The buttons at the top right do these functions:</p>
   <dl>
@@ -279,10 +279,10 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:none;border-ra
 </div></div>
 
 <input type="file" id="file" accept="audio/*,video/*" style="display:none">
-<video id="media" playsinline style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;left:-10px;top:-10px"></video>
+<video id="media" playsinline disableremoteplayback style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;left:-10px;top:-10px"></video>
 <script>
 /* =========================================================================
-   neoaudioscope v1.1.0 — offline single file audio analysis workspace
+   neoaudioscope v1.1.1 — offline single file audio analysis workspace
    No external libraries. No network calls.
    ========================================================================= */
 (function(){
@@ -431,10 +431,19 @@ function mkBank(c,connect){
     a.minDecibels=-200; a.maxDecibels=0; connect(a); return a;
   });
 }
+/* Audio session: ask the device for media playback (stereo, full quality).
+   'play-and-record' is used only while Live Input is on. On a phone with
+   Bluetooth headphones, a recording session moves the headphones into the
+   low-quality call ("headset") mode. Safari 16.4+ has navigator.audioSession;
+   other browsers ignore this. */
+function setSession(type){
+  try{ if(navigator.audioSession && navigator.audioSession.type!==type) navigator.audioSession.type=type; }catch(e){}
+}
 function ensureCtx(){
   if(A.ctx) return A.ctx;
+  setSession('playback');
   const C=window.AudioContext||window.webkitAudioContext;
-  A.ctx=new C();
+  try{ A.ctx=new C({latencyHint:'playback'}); }catch(e){ A.ctx=new C(); }
   const c=A.ctx;
   A.tap=c.createGain();
   A.stereo=c.createGain();
@@ -1524,6 +1533,7 @@ function setFile(f){
   $('#stFile').textContent=f.name;
   $('#play').disabled=false; $('#stop').disabled=false; $('#seek').disabled=false;
   resetMeters();
+  setSession('playback');
   A.media.play().then(()=>{ A.ctx.resume(); syncPlay(); }).catch(()=>{ syncPlay(); });
 }
 function syncPlay(){
@@ -1533,12 +1543,13 @@ function syncPlay(){
 function toggle(){
   if(A.live){ stopMic(); return; }
   if(!A.loaded) return;
-  ensureCtx(); A.ctx.resume();
+  ensureCtx(); setSession('playback'); A.ctx.resume();
   if(A.media.paused) A.media.play().catch(()=>{}); else A.media.pause();
   syncPlay();
 }
 async function startMic(){
   try{
+    setSession('play-and-record');
     const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
     ensureCtx(); A.ctx.resume();
     if(A.loaded){ A.media.pause(); syncPlay(); }
@@ -1552,6 +1563,7 @@ async function startMic(){
     $('#name').textContent='Live input';
     resetMeters();
   }catch(e){
+    setSession('playback');
     $('#stFile').textContent='Live input not available';
   }
 }
@@ -1560,6 +1572,7 @@ function stopMic(){
   try{ A.mic.disconnect(); }catch(e){}
   if(A.micStream) A.micStream.getTracks().forEach(t=>t.stop());
   A.mic=null; A.micStream=null; A.live=false;
+  setSession('playback');
   $('#micBtn').classList.remove('on');
   if(A.loaded){ A.src.connect(A.tap); $('#stFile').textContent=$('#name').textContent||'File'; }
   else { $('#stFile').textContent='No file'; }
